@@ -4,6 +4,7 @@
 **Department of Electrical and Computer Engineering**
 
 ## Image Processing Lab
+### Thomas Anderson / Abraham Santiago
 ---
 The Image Processing lab interfaces with the following:
 
