@@ -46,6 +46,7 @@
 #include "inc/EUSCI_A0_UART.h"
 #include "inc/ST7735.h"
 #include "inc/cat.h"
+#include "inc/pikachu.h"
 #include "inc/Edge_Detection.h"
 
 // Values returned by Get_Buttons_Status() (the buttons are active low)
@@ -55,9 +56,20 @@
 // Image currently shown on the LCD
 #define SHOWING_ORIGINAL    0
 #define SHOWING_EDGES       1
+#define SHOWING_NAME_AND_COLOR 2
 
-// Edge-detected version of the cat image (128 x 142 x 2 bytes = 36 KB of RAM)
-static uint16_t cat_edges[CAT_WIDTH * CAT_HEIGHT];
+#define NUMBER_OF_IMAGES    2
+#define IMAGE_WIDTH         CAT_WIDTH
+#define IMAGE_HEIGHT        CAT_HEIGHT
+
+static const uint16_t *images[NUMBER_OF_IMAGES] = {cat, pikachu};
+static uint8_t image_index = 0;
+
+//// Edge-detected version of the cat image (128 x 142 x 2 bytes = 36 KB of RAM)
+//static uint16_t cat_edges[CAT_WIDTH * CAT_HEIGHT];
+
+// Edge-detected version of the image (128 x 142 x 2 bytes = 36 KB of RAM)
+static uint16_t edge_image[IMAGE_WIDTH * IMAGE_HEIGHT];
 
 /**
  * @brief Displays a cat-sized image centered on a black screen, with a label at the top.
@@ -70,15 +82,40 @@ static uint16_t cat_edges[CAT_WIDTH * CAT_HEIGHT];
  *
  * @return None
  */
-void Display_Cat_Image(const uint16_t *image, char *label)
+//void Display_Cat_Image(const uint16_t *image, char *label)
+//{
+//    // Center the image: leave (screen height - image height) / 2 rows above it
+//    int16_t x = (ST7735_TFTWIDTH - CAT_WIDTH) / 2;
+//    int16_t top = (ST7735_TFTHEIGHT - CAT_HEIGHT) / 2;
+//    int16_t bottom = top + CAT_HEIGHT - 1;
+//
+//    ST7735_FillScreen(ST7735_BLACK);
+//    ST7735_DrawBitmap(x, bottom, image, CAT_WIDTH, CAT_HEIGHT);
+//
+//    // The label fits in the 9 rows above the image (characters are 8 pixels tall)
+//    ST7735_DrawString(0, 0, label, ST7735_YELLOW);
+//}
+
+/**
+ * @brief Displays a image centered on a black screen, with a label at the top.
+ *
+ * The image arrays use the same format as Valvano's BmpConvert16.exe (16-bit BGR565,
+ * rows stored bottom to top). ST7735_DrawBitmap() takes the BOTTOM-left corner of the image.
+ *
+ * @param image - Pointer to a IMAGE_WIDTH x IMAGE_HEIGHT image (an entry of images[] or edge_image)
+ * @param label - Text shown above the image (at most 21 characters)
+ *
+ * @return None
+ */
+void Display_Image(const uint16_t *image, char *label)
 {
     // Center the image: leave (screen height - image height) / 2 rows above it
-    int16_t x = (ST7735_TFTWIDTH - CAT_WIDTH) / 2;
-    int16_t top = (ST7735_TFTHEIGHT - CAT_HEIGHT) / 2;
-    int16_t bottom = top + CAT_HEIGHT - 1;
+    int16_t x = (ST7735_TFTWIDTH - IMAGE_WIDTH) / 2;
+    int16_t top = (ST7735_TFTHEIGHT - IMAGE_HEIGHT) / 2;
+    int16_t bottom = top + IMAGE_HEIGHT - 1;
 
     ST7735_FillScreen(ST7735_BLACK);
-    ST7735_DrawBitmap(x, bottom, image, CAT_WIDTH, CAT_HEIGHT);
+    ST7735_DrawBitmap(x, bottom, image, IMAGE_WIDTH, IMAGE_HEIGHT);
 
     // The label fits in the 9 rows above the image (characters are 8 pixels tall)
     ST7735_DrawString(0, 0, label, ST7735_YELLOW);
@@ -195,6 +232,31 @@ void Shapes_Test()
     Clock_Delay1ms(3000);
 }
 
+void Display_Name_And_Color()
+{
+    char first_name[] = "Abraham";
+    char last_name[] = "Santiago";
+
+    // ST7735_Color565(red, green, blue): each value is from 0 to 255
+    uint16_t favorite_color = ST7735_Color565(255, 0, 0);
+
+    // Upper half (rows 0 to 79): white background
+    ST7735_FillRect(0, 0, ST7735_TFTWIDTH, ST7735_TFTHEIGHT / 2, ST7735_WHITE);
+
+    // Write the first and last name in black, one character at a time
+    for (int i = 0; first_name[i] != '0'; i++)
+    {
+     ST7735_DrawCharS(4 + (i * 12), 20, first_name[i], ST7735_BLACK, ST7735_WHITE, 2);
+    }
+    for (int i = 0; last_name[i] != '\0'; i++)
+    {
+        ST7735_DrawCharS(4 + (i * 12), 44, last_name[i], ST7735_BLACK, ST7735_WHITE, 2);
+    }
+
+    // Lower half (rows 80 to 159): favorite color
+    ST7735_FillRect(0, ST7735_TFTHEIGHT / 2, ST7735_TFTWIDTH, ST7735_TFTHEIGHT / 2, favorite_color);
+}
+
 int main(void)
 {
     // Ensure that interrupts are disabled during initialization
@@ -230,16 +292,22 @@ int main(void)
     printf("Shapes test\n");
     Shapes_Test();
 
-    // Main test: Compute the edge-detected image once, and then switch between the
-    // original and the edge-detected image with the push buttons
-    printf("Applying Sobel edge detection\n");
-    Edge_Detection_Sobel(cat, cat_edges, CAT_WIDTH, CAT_HEIGHT);
+//    // Main test: Compute the edge-detected image once, and then switch between the
+//    // original and the edge-detected image with the push buttons
+//    printf("Applying Sobel edge detection\n");
+//    Edge_Detection_Sobel(cat, cat_edges, CAT_WIDTH, CAT_HEIGHT);
+//
+//    printf("Displaying original image (S1: original, S2: edges)\n");
+//    Display_Cat_Image(cat, "Current: Original");
+//    LED1_Output(0);
 
-    printf("Displaying original image (S1: original, S2: edges)\n");
-    Display_Cat_Image(cat, "Current: Original");
+    printf("Displaying original image %d (S1: next image, S2: edges)\n", image_index);
+    Display_Image(images[image_index], "Current: Original");
     LED1_Output(0);
 
-    uint8_t showing = SHOWING_ORIGINAL;
+    uint8_t next_s2_screen = SHOWING_EDGES;
+
+    uint8_t previous_button_status = Get_Buttons_Status();
 
     while(1)
     {
@@ -247,22 +315,52 @@ int main(void)
 
         // If S1 on the MSP432 LaunchPad is pressed,
         // display the original image and only redraw if it is not already shown on the LCD
-        if ((button_status == S1_PRESSED) && (showing != SHOWING_ORIGINAL))
+//        if ((button_status == S1_PRESSED) && (showing != SHOWING_ORIGINAL))
+//        {
+//            printf("Displaying original image\n");
+//            Display_Cat_Image(cat, "Current: Original");
+//            LED1_Output(0);
+//            showing = SHOWING_ORIGINAL;
+//        }
+        if (button_status != previous_button_status)
         {
-            printf("Displaying original image\n");
-            Display_Cat_Image(cat, "Current: Original");
-            LED1_Output(0);
-            showing = SHOWING_ORIGINAL;
-        }
+            if (button_status == S1_PRESSED)
+            {
+                image_index++;
+                if (image_index >= NUMBER_OF_IMAGES)
+                {
+                    image_index = 0;
+                }
+                printf("Displaying original image %d\n", image_index);
+                Display_Image(images[image_index], "Current: Original");
+                LED1_Output(0);
+                next_s2_screen = SHOWING_EDGES;
+            }
 
-        // If S2 on the MSP432 LaunchPad is pressed,
-        // display the filtered image (edge detection)
-        else if ((button_status == S2_PRESSED) && (showing != SHOWING_EDGES))
-        {
-            printf("Displaying edge-detected image\n");
-            Display_Cat_Image(cat_edges, "Current: Edges");
-            LED1_Output(1);
-            showing = SHOWING_EDGES;
+            // If S2 on the MSP432 LaunchPad is pressed,
+            // display the filtered image (edge detection)
+            else if (button_status == S2_PRESSED)
+            {
+                if (next_s2_screen == SHOWING_EDGES)
+                {
+                    printf("Applying Sobel edge detection to image %d\n", image_index);
+                    Edge_Detection_Sobel(images[image_index], edge_image, IMAGE_WIDTH, IMAGE_HEIGHT);
+
+                    printf("Displaying edge-detected image\n");
+                    Display_Image(edge_image, "Current: Edges");
+                    LED1_Output(1);
+                    next_s2_screen = SHOWING_NAME_AND_COLOR;
+                }
+
+                else
+                {
+                    printf("Displaying name and favorite color\n");
+                    Display_Name_And_Color();
+                    LED1_Output(1);
+                    next_s2_screen = SHOWING_EDGES;
+                }
+            }
+            previous_button_status = button_status;
         }
 
         Clock_Delay1ms(10);
